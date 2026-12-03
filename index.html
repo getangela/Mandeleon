@@ -1039,7 +1039,8 @@
 
   .pin-body{padding:12px 14px 16px;}
   .pin-name{font-size:14.5px; font-weight:700; margin:0 0 4px; line-height:1.3;}
-  .pin-note{font-size:12.5px; color:var(--ink-soft); margin:0 0 8px; line-height:1.4;}
+  .pin-note{font-size:12.5px; color:var(--ink-soft); margin:0 0 8px; line-height:1.4;
+    display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
   .pin-meta{display:flex; align-items:center; justify-content:space-between; gap:6px;}
   .badge{
     font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:12px; text-transform:uppercase; letter-spacing:.3px;
@@ -1092,6 +1093,7 @@
   .modal-content{padding:22px 26px 28px;}
   .modal-content h2{margin:0 0 6px; font-size:22px;}
   .modal-cat{font-size:12px; color:#999; font-weight:700; text-transform:uppercase; letter-spacing:.4px; margin-bottom:14px;}
+  .modal-content p.note{font-size:15px; line-height:1.6; color:var(--ink); font-weight:600; margin:0 0 10px;}
   .modal-content p.desc{font-size:14.5px; line-height:1.6; color:var(--ink-soft); margin:0 0 18px;}
   .modal-actions{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px;}
   .shop-btn{
@@ -2434,6 +2436,7 @@ c1048 -4 1219 0 1632 34 200 16 233 21 289 41 22 7 82 18 135 24 52 6 129 21
       <div class="modal-content">
         <div class="modal-cat" id="modalCat"></div>
         <h2 id="modalName"></h2>
+        <p class="note" id="modalNote"></p>
         <p class="desc" id="modalDesc"></p>
         <div class="modal-actions">
           <a class="shop-btn" id="modalLink" href="#" target="_blank" rel="noopener">Visit Product</a>
@@ -4717,6 +4720,22 @@ function closeExList(){ document.getElementById('exlistAskForm').hidden = true; 
   });
 })();
 
+// Deliberately short teaser for the tile grid: cut to a fixed character
+// budget (word-boundary, never mid-word) and add an ellipsis whenever the
+// note runs longer than that. CSS line-clamp alone isn't reliable here —
+// wider grid columns (tablet/desktop) fit most notes in 3 lines with room
+// to spare, so nothing would ever actually get clipped there. Doing the cut
+// in JS, independent of column width, keeps the "..." teaser consistent on
+// every tile so visitors have a reason to click through to the full note
+// (shown in full in the modal — see openModal()).
+const PIN_NOTE_TEASER_LEN = 80;
+function truncateNote(text, max = PIN_NOTE_TEASER_LEN){
+  if(!text || text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…';
+}
+
 function render(list){
   grid.innerHTML = '';
   if(list.length === 0){ emptyState.classList.add('show'); return; }
@@ -4787,7 +4806,7 @@ function render(list){
       </div>
       <div class="pin-body">
         <p class="pin-name">${p.name}${showNewOnTitle ? '<span class="new-ribbon-inline" title="New">New</span>' : (isInStack(p) ? `<span class="stack-badge" title="In my personal stack"><img src="${STACK_ICON}" alt="In my personal stack"></span>` : '')}</p>
-        <p class="pin-note">${p.note}</p>
+        <p class="pin-note">${truncateNote(p.note)}</p>
         <div class="pin-meta">
           ${(p.hideBadge || ((p.cats.includes('diet') || p.cats.includes('inspiration') || p.cats.includes('exotics') || p.exoticsLinked) && p.link === '#')) ? '' : `<span class="badge ${badgeClass}">${badgeText}</span>`}
           <span class="cat-tag">${catLabel}</span>
@@ -5121,6 +5140,7 @@ function openModal(idx){
   }
   document.getElementById('modalCat').textContent = p.cats.map(c => CATEGORY_LABELS[c] || c).join(' • ');
   document.getElementById('modalName').textContent = p.name;
+  document.getElementById('modalNote').textContent = p.note || '';
   document.getElementById('modalDesc').textContent = p.desc;
   const link = document.getElementById('modalLink');
   link.href = p.link;
@@ -5925,19 +5945,47 @@ async function handleIdentityUserResolved(user){
     renamePending = false;
     refreshClaimBanner();
     refreshRenameBanner();
-    // Opportunistic push, not pull. Skipping the avatar-get round-trip here
-    // is intentional (already-linked is the common case, no need to fetch
-    // just to compare) — but that used to mean a login was a pure no-op for
-    // sync, so any local progress that never made it to the server (a save
-    // whose background sync silently failed — see syncAvatarToServer's
-    // network-failure comment — or feeding that happened while the old
-    // avatarNeedsRelogin gate bug let it through signed-out) could sit
-    // unsynced indefinitely, discovered only later as apparent data loss
-    // when some OTHER event finally forced a re-adopt from the server's
-    // stale copy. This device is the one that made these local changes, so
-    // pushing them is always the safe direction — no comparison needed.
-    const avatar = getAvatar();
-    if(avatar) syncAvatarToServer(avatar);
+    // Pull-and-compare here too, not an opportunistic push-only. (Fixed
+    // Dec 2026: two devices signed into the same account were showing
+    // different meter values, because this branch used to only ever push
+    // THIS device's own local copy on every login/page-load and never
+    // actually fetched what another device had already saved — so each
+    // device just kept re-asserting its own increasingly-stale view and
+    // the two never reconciled. Comparing updatedAt before adopting —
+    // identical to the logic used just below for a brand-new link — stays
+    // safe against the original Sept 20 bug this shortcut was guarding
+    // against (never blindly overwrites newer unsynced local progress)
+    // while actually letting both devices catch up to whichever is ahead.)
+    try{
+      const res = await authFetch('/.netlify/functions/avatar-get');
+      const body = await res.json().catch(() => ({}));
+      if(body && body.avatar){
+        const localAvatar = getAvatar();
+        const serverUpdatedAt = Date.parse((body.avatar && body.avatar.updatedAt) || body.updatedAt || 0) || 0;
+        const localUpdatedAt = localAvatar ? (Date.parse(localAvatar.updatedAt || 0) || 0) : -1;
+        if(!localAvatar || serverUpdatedAt >= localUpdatedAt){
+          saveAvatar(body.avatar);
+        } else {
+          // This device is ahead — keep it, and push it up so the account
+          // (and any other device) catches up instead of staying stale.
+          syncAvatarToServer(localAvatar);
+        }
+        renderAvatarStrip();
+        if(avatarBackdrop.classList.contains('open')) openAvatarPanel();
+      } else {
+        // Server has nothing for this account, which shouldn't normally
+        // happen once linked — fall back to pushing local so there's at
+        // least something for the account to adopt.
+        const avatar = getAvatar();
+        if(avatar) syncAvatarToServer(avatar);
+      }
+    } catch(e){
+      // Couldn't reach the server to check — fall back to the old
+      // opportunistic push so a login isn't a complete no-op for sync even
+      // when the GET fails; the next successful check reconciles it.
+      const avatar = getAvatar();
+      if(avatar) syncAvatarToServer(avatar);
+    }
     return;
   }
   try{
