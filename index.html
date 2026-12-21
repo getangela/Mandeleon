@@ -2246,6 +2246,7 @@ c1048 -4 1219 0 1632 34 200 16 233 21 289 41 22 7 82 18 135 24 52 6 129 21
   <section class="hero">
     <h1 id="heroTitle">Crowd Sourced Biohacking. Real Hacks for Real People.</h1>
     <p id="heroSubtitle">Started as my personal stack — now opening it up to yours.</p>
+    <p id="exoticsPrescriptionNotice" style="margin-top:8px;font-size:13px" hidden>Prescription requirements may apply.</p>
   </section>
 
   <!-- Only shown while viewing the Favorites board (see activatePill()) —
@@ -2387,7 +2388,7 @@ c1048 -4 1219 0 1632 34 200 16 233 21 289 41 22 7 82 18 135 24 52 6 129 21
     <div class="gate-modal exlist-modal" role="dialog" aria-modal="true" aria-labelledby="exlistTitle">
       <button class="modal-close" id="exlistCloseBtn" aria-label="Close">✕</button>
       <h2 id="exlistTitle">My Exotics List</h2>
-      <p class="exlist-intro">A personal list for doing your own research. Nothing is sold or ordered on this site.</p>
+      <p class="exlist-intro">A personal list for doing your own research.</p>
       <ul class="exlist-items" id="exlistItems"></ul>
       <div class="exlist-actions">
         <button id="exlistCopyBtn">📋 Copy list</button>
@@ -2405,7 +2406,6 @@ c1048 -4 1219 0 1632 34 200 16 233 21 289 41 22 7 82 18 135 24 52 6 129 21
         <button type="submit" class="gate-submit" id="exlistAskSend" style="background:var(--ink)">Send</button>
       </form>
       <p class="exlist-status" id="exlistStatus"></p>
-      <p class="exlist-fine">Some of these may require a prescription or medical supervision.</p>
     </div>
   </div>
 
@@ -2785,6 +2785,7 @@ function updateHero(activeCat){
   const hero = CATEGORY_HERO[activeCat] || CATEGORY_HERO.all;
   document.getElementById('heroTitle').textContent = hero.title;
   document.getElementById('heroSubtitle').textContent = hero.sub;
+  document.getElementById('exoticsPrescriptionNotice').hidden = activeCat !== 'exotics';
 }
 
 /* =========================================================
